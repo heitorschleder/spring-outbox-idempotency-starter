@@ -1,0 +1,27 @@
+spring:
+  application:
+    name: sample-orders
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/orders}
+    username: ${DB_USER:orders}
+    password: ${DB_PASSWORD:orders}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
+        # Fail fast when the broker is down, so the relay records the error and retries on its next run.
+        max.block.ms: 5000
+        request.timeout.ms: 5000
+        delivery.timeout.ms: 10000
+    consumer:
+      auto-offset-reset: earliest
+  mvc:
+    problemdetails:
+      enabled: true
+
+reliability:
+  outbox:
+    relay:
+      interval: 200ms

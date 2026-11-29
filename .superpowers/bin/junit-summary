@@ -1,0 +1,12 @@
+#!/usr/bin/env python3
+import glob, sys, xml.etree.ElementTree as ET
+tot = [0, 0, 0, 0]
+for f in sorted(glob.glob(sys.argv[1] + "/build/test-results/test/*.xml")):
+    r = ET.parse(f).getroot()
+    vals = [int(r.get(k)) for k in ("tests", "failures", "errors", "skipped")]
+    tot = [a + b for a, b in zip(tot, vals)]
+    print(r.get("name").split(".")[-1], vals)
+    for tc in r.iter("testcase"):
+        for bad in list(tc.findall("failure")) + list(tc.findall("error")):
+            print("  FAIL", tc.get("name"), (bad.get("message") or "")[:300])
+print("TOTAL tests/failures/errors/skipped", tot)
