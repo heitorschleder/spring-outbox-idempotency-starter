@@ -63,6 +63,11 @@ publishing {
         create<MavenPublication>("starter") {
             artifactId = "spring-outbox-idempotency-starter"
             from(components["java"])
+            // Versions come from the Spring Boot BOM; publish the resolved ones so consumers get real versions.
+            versionMapping {
+                usage("java-api") { fromResolutionOf("runtimeClasspath") }
+                usage("java-runtime") { fromResolutionResult() }
+            }
         }
     }
     // Only publishToMavenLocal is meant to be used; no remote repository is configured.
