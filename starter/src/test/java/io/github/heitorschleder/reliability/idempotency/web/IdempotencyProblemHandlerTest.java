@@ -18,7 +18,11 @@ import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.mock.web.MockServletContext;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.support.AnnotationConfigWebApplicationContext;
 import org.springframework.web.bind.annotation.RestController;
 
 class IdempotencyProblemHandlerTest {
@@ -83,6 +87,30 @@ class IdempotencyProblemHandlerTest {
                 .andExpect(status().isCreated())
                 .andExpect(header().doesNotExist("Idempotent-Replayed"))
                 .andExpect(content().string("{\"id\":1}"));
+    }
+
+    @RestControllerAdvice
+    static class CatchAllAdvice {
+        @ExceptionHandler(Exception.class)
+        ResponseEntity<String> any(Exception e) {
+            return ResponseEntity.internalServerError().body("catch-all");
+        }
+    }
+
+    @Test
+    void winsOverApplicationCatchAllAdvice() throws Exception {
+        try (var context = new AnnotationConfigWebApplicationContext()) {
+            context.setServletContext(new MockServletContext());
+            // The application's advice registers first, as user beans do before auto-configuration.
+            context.register(CatchAllAdvice.class, IdempotencyProblemHandler.class, TestController.class,
+                    org.springframework.web.servlet.config.annotation.DelegatingWebMvcConfiguration.class);
+            context.refresh();
+            MockMvc app = MockMvcBuilders.webAppContextSetup(context).build();
+
+            app.perform(get("/conflict"))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.type").value("urn:problem:idempotency-key-conflict"));
+        }
     }
 
     @Test

@@ -51,7 +51,7 @@ public class ReliabilityProperties {
     }
 
     public static class IdempotencySettings {
-        /** How long a stored response is replayed. After that, the same key is treated as new. */
+        /** Age after which the cleanup deletes a stored response; a deleted key is treated as new. Not checked on read. */
         private Duration retention = Duration.ofHours(24);
 
         /** Longest accepted Idempotency-Key. */
@@ -121,7 +121,10 @@ public class ReliabilityProperties {
             /** Messages locked and sent per transaction. */
             private int batchSize = 100;
 
-            /** How long one send may wait for the broker's acknowledgement. */
+            /**
+             * How long one send waits for the broker's acknowledgement. Does not cover the producer's own blocking
+             * ({@code max.block.ms}); keep that lower.
+             */
             private Duration sendTimeout = Duration.ofSeconds(10);
 
             public boolean isEnabled() {
@@ -159,7 +162,7 @@ public class ReliabilityProperties {
     }
 
     public static class InboxSettings {
-        /** How long a processed message id is remembered. Redeliveries after that are processed again. */
+        /** Age after which the cleanup forgets a processed message id; a later redelivery is processed again. */
         private Duration retention = Duration.ofDays(7);
 
         public Duration getRetention() {

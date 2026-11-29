@@ -15,6 +15,8 @@ import io.micrometer.core.instrument.MeterRegistry;
 import java.util.ArrayList;
 import java.util.List;
 import javax.sql.DataSource;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
@@ -51,6 +53,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 @EnableConfigurationProperties(ReliabilityProperties.class)
 @Import(DatabaseInitializationDependencyConfigurer.class)
 public class ReliabilityAutoConfiguration {
+
+    private static final Logger log = LoggerFactory.getLogger(ReliabilityAutoConfiguration.class);
 
     @Bean
     @ConditionalOnMissingBean
@@ -123,8 +127,14 @@ public class ReliabilityAutoConfiguration {
     ReliabilityScheduler reliabilityScheduler(ObjectProvider<OutboxRelay> relay, ObjectProvider<RetentionCleanup> cleanup,
             ReliabilityProperties properties) {
         List<ReliabilityScheduler.Job> jobs = new ArrayList<>();
-        relay.ifAvailable(r -> jobs.add(
-                new ReliabilityScheduler.Job("outbox relay", properties.getOutbox().getRelay().getInterval(), r::drain)));
+        OutboxRelay outboxRelay = relay.getIfAvailable();
+        if (outboxRelay != null) {
+            jobs.add(new ReliabilityScheduler.Job("outbox relay", properties.getOutbox().getRelay().getInterval(),
+                    outboxRelay::drain));
+        } else if (properties.getOutbox().getRelay().isEnabled()) {
+            log.warn("Outbox relay is enabled but there is no OutboxSender bean (add spring-kafka and a KafkaTemplate, "
+                    + "or define one); outbox messages will be stored but not sent");
+        }
         cleanup.ifAvailable(c -> jobs.add(
                 new ReliabilityScheduler.Job("retention cleanup", properties.getCleanup().getInterval(), c::run)));
         return new ReliabilityScheduler(jobs);

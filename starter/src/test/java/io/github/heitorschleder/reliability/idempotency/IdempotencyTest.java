@@ -155,6 +155,15 @@ class IdempotencyTest {
         assertThat(idempotency.fingerprint("POST /orders", Map.of("amount", 101, "currency", "BRL"))).isNotEqualTo(hash);
     }
 
+    @Test
+    void fingerprintIgnoresKeyOrderOfJsonTrees() throws Exception {
+        ObjectMapper mapper = new ObjectMapper();
+        var forward = mapper.readTree("{\"amount\":100,\"payer\":{\"name\":\"Ana\",\"doc\":\"1\"}}");
+        var reverse = mapper.readTree("{\"payer\":{\"doc\":\"1\",\"name\":\"Ana\"},\"amount\":100}");
+
+        assertThat(idempotency.fingerprint("POST /orders", forward)).isEqualTo(idempotency.fingerprint("POST /orders", reverse));
+    }
+
     static void sleep(long millis) {
         try {
             Thread.sleep(millis);

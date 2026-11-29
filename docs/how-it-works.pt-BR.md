@@ -65,7 +65,8 @@ Uma tarefa (a cada 1h, por padrão) apaga:
 - mensagens **publicadas** com mais de 7 dias;
 - marcas do inbox com mais de 7 dias.
 
-Mensagens não publicadas nunca são apagadas. Depois da retenção, uma chave ou um `message-id` repetido conta como novo.
+Mensagens não publicadas nunca são apagadas. Depois que a limpeza apaga a linha, uma chave ou um `message-id` repetido
+conta como novo. A retenção não é checada na leitura: até a próxima limpeza, a linha antiga continua valendo.
 
 ## Onde olhar no código
 

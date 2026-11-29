@@ -13,9 +13,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.transaction.support.TransactionTemplate;
 
+@ExtendWith(OutputCaptureExtension.class)
 class OutboxSchedulingTest {
 
     final List<PendingMessage> sent = new CopyOnWriteArrayList<>();
@@ -48,10 +52,12 @@ class OutboxSchedulingTest {
     }
 
     @Test
-    void noRelayWithoutSender() {
+    void noRelayWithoutSenderIsLogged(CapturedOutput output) {
         new ApplicationContextRunner()
                 .withConfiguration(SchemaInitializationTest.JDBC)
                 .withPropertyValues(PostgresTestSupport.properties(PostgresTestSupport.freshDatabaseUrl()))
                 .run(context -> assertThat(context).hasNotFailed().hasSingleBean(Outbox.class).doesNotHaveBean(OutboxRelay.class));
+
+        assertThat(output).contains("no OutboxSender bean");
     }
 }

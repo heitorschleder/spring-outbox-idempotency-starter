@@ -46,7 +46,10 @@ public class ReliabilityScheduler implements SmartLifecycle {
     private static void run(Job job) {
         try {
             job.task().run();
-        } catch (RuntimeException e) {
+        } catch (VirtualMachineError e) {
+            throw e;
+        } catch (Throwable e) {
+            // An exception escaping a periodic task would cancel it silently and for good.
             log.warn("{} failed; retrying in {}", job.name(), job.interval(), e);
         }
     }

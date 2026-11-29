@@ -83,6 +83,20 @@ Spring Boot's default String serializers. To use another broker, define your own
 Delivery is **at least once**: if the process dies after Kafka acknowledges a message and before the commit, the
 message is sent again. Consumers dedupe with the inbox.
 
+`send-timeout` only bounds the wait for the acknowledgement. Before that, `KafkaTemplate.send` can block for the
+producer's `max.block.ms` (60 s by default) when the broker is unreachable. During that time the relay holds a
+database transaction and row locks. Set the producer timeouts below `send-timeout`, as the sample does:
+
+```yaml
+spring.kafka.producer:
+  acks: all
+  properties:
+    enable.idempotence: true
+    max.block.ms: 5000
+    request.timeout.ms: 5000
+    delivery.timeout.ms: 10000
+```
+
 ### Inbox
 
 ```java
@@ -108,20 +122,45 @@ With Micrometer present, the starter registers:
 
 A rising `oldest.age` means the broker is unreachable or the relay is stuck. Writes keep working meanwhile.
 
+## Guarantees and limits
+
+- **Ordering.** One relay sends messages in insertion order. If several replicas relay (the default, since
+  `relay.enabled` is `true` everywhere), two of them can send messages with the same key out of order. For strict
+  per-key order, run the relay on one instance (`reliability.outbox.relay.enabled=false` on the others). See
+  [ADR 0003](docs/adr/0003-relay-ordering-and-delivery.md).
+- **A message that always fails blocks the relay.** Examples: a record over the broker's size limit, a missing
+  topic with auto-create off, a denied topic. There is no attempt limit, by design (ADR 0003). Watch
+  `reliability.outbox.oldest.age`, then park the row by hand once you have looked at `last_error`:
+
+  ```sql
+  SELECT id, type, attempts, last_error FROM outbox_message WHERE published_at IS NULL ORDER BY id LIMIT 5;
+  -- After deciding the message can be skipped (keep a copy elsewhere first if you need it):
+  UPDATE outbox_message SET published_at = now(), last_error = 'skipped by hand: ' || last_error WHERE id = <id>;
+  ```
+- **One DataSource, one JDBC transaction manager.** The starter uses the application's `DataSource` and
+  `PlatformTransactionManager` beans by type. Its SQL must run in the same transaction as your changes, so the
+  transaction manager has to manage that `DataSource` (`DataSourceTransactionManager` or `JpaTransactionManager`).
+- **READ COMMITTED.** Concurrent duplicate requests rely on Postgres's default isolation level. Under REPEATABLE
+  READ or SERIALIZABLE, the waiting duplicate fails with a serialization error instead of getting the replay.
+- **Waiting duplicates hold a connection.** Each one keeps a pooled connection until the first request commits.
+  A retry storm against a slow endpoint can use up the pool.
+- **Retention is enforced by the cleanup job.** It is not checked on read. A stored response keeps replaying until
+  the next cleanup removes it, and forever with `reliability.cleanup.enabled=false`. The same holds for inbox marks.
+
 ## Configuration
 
 | Property | Default | Meaning |
 |---|---|---|
 | `reliability.jdbc.initialize-schema` | `never` | `always` creates the tables at startup |
-| `reliability.idempotency.retention` | `24h` | How long a response is replayed. After that, the key counts as new |
+| `reliability.idempotency.retention` | `24h` | Age after which the cleanup deletes a stored response. A deleted key counts as new |
 | `reliability.idempotency.max-key-length` | `255` | Longest accepted key |
 | `reliability.idempotency.web.problem-details` | `true` | Map idempotency errors to RFC 9457 responses (servlet apps) |
 | `reliability.outbox.relay.enabled` | `true` | Whether this instance relays |
 | `reliability.outbox.relay.interval` | `500ms` | Pause between two drains |
 | `reliability.outbox.relay.batch-size` | `100` | Rows locked and sent per transaction |
-| `reliability.outbox.relay.send-timeout` | `10s` | How long a send waits for the broker's acknowledgement |
+| `reliability.outbox.relay.send-timeout` | `10s` | How long a send waits for the acknowledgement (see the producer timeouts above) |
 | `reliability.outbox.retention` | `7d` | How long published rows are kept. Unpublished rows are never deleted |
-| `reliability.inbox.retention` | `7d` | How long a processed message id is remembered |
+| `reliability.inbox.retention` | `7d` | Age after which the cleanup forgets a processed message id |
 | `reliability.cleanup.enabled` | `true` | Delete expired rows on a schedule |
 | `reliability.cleanup.interval` | `1h` | Pause between two cleanups |
 

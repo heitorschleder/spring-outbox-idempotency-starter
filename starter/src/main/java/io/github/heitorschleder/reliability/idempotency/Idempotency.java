@@ -3,6 +3,7 @@ package io.github.heitorschleder.reliability.idempotency;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.databind.cfg.JsonNodeFeature;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -27,12 +28,15 @@ public class Idempotency {
         this.store = store;
         this.tx = tx;
         this.json = json;
-        this.canonicalJson = json.copy().enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS);
+        // Sort keys of Maps and of JSON trees (@RequestBody JsonNode), so field order never changes the hash.
+        this.canonicalJson = json.copy()
+                .enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS)
+                .configure(JsonNodeFeature.WRITE_PROPERTIES_SORTED, true);
         this.maxKeyLength = maxKeyLength;
     }
 
     /**
-     * SHA-256 (hex) of {@code operation} and the JSON form of {@code request}, with map keys sorted, so the same
+     * SHA-256 (hex) of {@code operation} and the JSON form of {@code request}, with map and object keys sorted, so the same
      * request always hashes the same. Pass something that names the endpoint as {@code operation}
      * (e.g. {@code "POST /orders"}) so one key cannot be replayed against another endpoint.
      */
