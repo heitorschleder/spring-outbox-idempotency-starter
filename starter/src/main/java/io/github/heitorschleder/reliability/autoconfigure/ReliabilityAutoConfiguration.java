@@ -4,6 +4,14 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.heitorschleder.reliability.idempotency.Idempotency;
 import io.github.heitorschleder.reliability.idempotency.IdempotencyStore;
 import io.github.heitorschleder.reliability.idempotency.web.IdempotencyProblemHandler;
+import io.github.heitorschleder.reliability.outbox.Outbox;
+import io.github.heitorschleder.reliability.outbox.OutboxMetrics;
+import io.github.heitorschleder.reliability.outbox.OutboxRelay;
+import io.github.heitorschleder.reliability.outbox.OutboxSender;
+import io.github.heitorschleder.reliability.outbox.kafka.KafkaOutboxSender;
+import io.micrometer.core.instrument.MeterRegistry;
+import java.util.ArrayList;
+import java.util.List;
 import javax.sql.DataSource;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -22,6 +30,7 @@ import org.springframework.boot.sql.init.dependency.DatabaseInitializationDepend
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -33,7 +42,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 @AutoConfiguration(
         after = {DataSourceAutoConfiguration.class, DataSourceTransactionManagerAutoConfiguration.class,
             TransactionAutoConfiguration.class, JdbcClientAutoConfiguration.class, JacksonAutoConfiguration.class},
-        afterName = "org.springframework.boot.autoconfigure.kafka.KafkaAutoConfiguration")
+        afterName = {"org.springframework.boot.autoconfigure.kafka.KafkaAutoConfiguration",
+            "org.springframework.boot.actuate.autoconfigure.metrics.CompositeMeterRegistryAutoConfiguration",
+            "org.springframework.boot.actuate.autoconfigure.metrics.export.simple.SimpleMetricsExportAutoConfiguration"})
 @ConditionalOnBean(DataSource.class)
 @EnableConfigurationProperties(ReliabilityProperties.class)
 @Import(DatabaseInitializationDependencyConfigurer.class)
@@ -70,6 +81,60 @@ public class ReliabilityAutoConfiguration {
         @ConditionalOnMissingBean
         IdempotencyProblemHandler idempotencyProblemHandler() {
             return new IdempotencyProblemHandler();
+        }
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    Outbox outbox(DataSource dataSource, ObjectProvider<ObjectMapper> objectMapper) {
+        return new Outbox(JdbcClient.create(dataSource), objectMapper.getIfAvailable(ObjectMapper::new));
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    @ConditionalOnBean({OutboxSender.class, PlatformTransactionManager.class})
+    @ConditionalOnProperty(name = "reliability.outbox.relay.enabled", matchIfMissing = true)
+    OutboxRelay outboxRelay(DataSource dataSource, OutboxSender sender, PlatformTransactionManager transactionManager,
+            ObjectProvider<ObjectMapper> objectMapper, ObjectProvider<OutboxRelay.Observer> observer,
+            ReliabilityProperties properties) {
+        return new OutboxRelay(JdbcClient.create(dataSource), sender, new TransactionTemplate(transactionManager),
+                objectMapper.getIfAvailable(ObjectMapper::new), properties.getOutbox().getRelay().getBatchSize(),
+                observer.getIfAvailable(() -> OutboxRelay.Observer.NONE));
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    ReliabilityScheduler reliabilityScheduler(ObjectProvider<OutboxRelay> relay, ReliabilityProperties properties) {
+        List<ReliabilityScheduler.Job> jobs = new ArrayList<>();
+        relay.ifAvailable(r -> jobs.add(
+                new ReliabilityScheduler.Job("outbox relay", properties.getOutbox().getRelay().getInterval(), r::drain)));
+        return new ReliabilityScheduler(jobs);
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(KafkaTemplate.class)
+    static class KafkaConfiguration {
+
+        /** Expects Spring Boot's default String serializers for keys and values. */
+        @Bean
+        @ConditionalOnMissingBean(OutboxSender.class)
+        @ConditionalOnBean(KafkaTemplate.class)
+        @SuppressWarnings("unchecked")
+        KafkaOutboxSender kafkaOutboxSender(KafkaTemplate<?, ?> kafka, ReliabilityProperties properties) {
+            return new KafkaOutboxSender((KafkaTemplate<String, String>) kafka,
+                    properties.getOutbox().getRelay().getSendTimeout());
+        }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(MeterRegistry.class)
+    static class MetricsConfiguration {
+
+        @Bean
+        @ConditionalOnMissingBean
+        @ConditionalOnBean(MeterRegistry.class)
+        OutboxMetrics outboxMetrics(MeterRegistry registry, Outbox outbox) {
+            return new OutboxMetrics(registry, outbox);
         }
     }
 }
