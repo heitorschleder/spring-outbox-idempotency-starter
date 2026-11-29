@@ -3,11 +3,15 @@ package io.github.heitorschleder.reliability.autoconfigure;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.heitorschleder.reliability.idempotency.Idempotency;
 import io.github.heitorschleder.reliability.idempotency.IdempotencyStore;
+import io.github.heitorschleder.reliability.idempotency.web.IdempotencyProblemHandler;
 import javax.sql.DataSource;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
 import org.springframework.boot.autoconfigure.jdbc.DataSourceTransactionManagerAutoConfiguration;
 import org.springframework.boot.autoconfigure.jdbc.JdbcClientAutoConfiguration;
@@ -16,6 +20,7 @@ import org.springframework.boot.autoconfigure.transaction.TransactionAutoConfigu
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.sql.init.dependency.DatabaseInitializationDependencyConfigurer;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -53,5 +58,18 @@ public class ReliabilityAutoConfiguration {
             ObjectProvider<ObjectMapper> objectMapper, ReliabilityProperties properties) {
         return new Idempotency(store, new TransactionTemplate(transactionManager),
                 objectMapper.getIfAvailable(ObjectMapper::new), properties.getIdempotency().getMaxKeyLength());
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
+    @ConditionalOnClass(name = "org.springframework.web.servlet.DispatcherServlet")
+    @ConditionalOnProperty(name = "reliability.idempotency.web.problem-details", matchIfMissing = true)
+    static class WebConfiguration {
+
+        @Bean
+        @ConditionalOnMissingBean
+        IdempotencyProblemHandler idempotencyProblemHandler() {
+            return new IdempotencyProblemHandler();
+        }
     }
 }
