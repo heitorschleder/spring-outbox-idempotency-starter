@@ -1,7 +1,9 @@
 package io.github.heitorschleder.reliability.autoconfigure;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.heitorschleder.reliability.cleanup.RetentionCleanup;
 import io.github.heitorschleder.reliability.idempotency.Idempotency;
+import io.github.heitorschleder.reliability.inbox.Inbox;
 import io.github.heitorschleder.reliability.idempotency.IdempotencyStore;
 import io.github.heitorschleder.reliability.idempotency.web.IdempotencyProblemHandler;
 import io.github.heitorschleder.reliability.outbox.Outbox;
@@ -104,10 +106,27 @@ public class ReliabilityAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    ReliabilityScheduler reliabilityScheduler(ObjectProvider<OutboxRelay> relay, ReliabilityProperties properties) {
+    Inbox inbox(DataSource dataSource) {
+        return new Inbox(JdbcClient.create(dataSource));
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    @ConditionalOnProperty(name = "reliability.cleanup.enabled", matchIfMissing = true)
+    RetentionCleanup retentionCleanup(DataSource dataSource, ReliabilityProperties properties) {
+        return new RetentionCleanup(JdbcClient.create(dataSource), properties.getIdempotency().getRetention(),
+                properties.getOutbox().getRetention(), properties.getInbox().getRetention());
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    ReliabilityScheduler reliabilityScheduler(ObjectProvider<OutboxRelay> relay, ObjectProvider<RetentionCleanup> cleanup,
+            ReliabilityProperties properties) {
         List<ReliabilityScheduler.Job> jobs = new ArrayList<>();
         relay.ifAvailable(r -> jobs.add(
                 new ReliabilityScheduler.Job("outbox relay", properties.getOutbox().getRelay().getInterval(), r::drain)));
+        cleanup.ifAvailable(c -> jobs.add(
+                new ReliabilityScheduler.Job("retention cleanup", properties.getCleanup().getInterval(), c::run)));
         return new ReliabilityScheduler(jobs);
     }
 
