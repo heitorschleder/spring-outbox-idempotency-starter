@@ -1,6 +1,10 @@
 package io.github.heitorschleder.reliability.autoconfigure;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.heitorschleder.reliability.idempotency.Idempotency;
+import io.github.heitorschleder.reliability.idempotency.IdempotencyStore;
 import javax.sql.DataSource;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -13,6 +17,9 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.sql.init.dependency.DatabaseInitializationDependencyConfigurer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Wires idempotency, outbox and inbox for an application that has a {@link DataSource}. Optional parts (Kafka
@@ -31,5 +38,20 @@ public class ReliabilityAutoConfiguration {
     @ConditionalOnMissingBean
     ReliabilitySchemaInitializer reliabilitySchemaInitializer(DataSource dataSource, ReliabilityProperties properties) {
         return new ReliabilitySchemaInitializer(dataSource, properties.getJdbc().getInitializeSchema());
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    IdempotencyStore idempotencyStore(DataSource dataSource) {
+        return new IdempotencyStore(JdbcClient.create(dataSource));
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    @ConditionalOnBean(PlatformTransactionManager.class)
+    Idempotency idempotency(IdempotencyStore store, PlatformTransactionManager transactionManager,
+            ObjectProvider<ObjectMapper> objectMapper, ReliabilityProperties properties) {
+        return new Idempotency(store, new TransactionTemplate(transactionManager),
+                objectMapper.getIfAvailable(ObjectMapper::new), properties.getIdempotency().getMaxKeyLength());
     }
 }

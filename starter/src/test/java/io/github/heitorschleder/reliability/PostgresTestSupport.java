@@ -3,6 +3,7 @@ package io.github.heitorschleder.reliability;
 import javax.sql.DataSource;
 import org.springframework.boot.jdbc.DataSourceBuilder;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.SimpleDriverDataSource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.core.io.ClassPathResource;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -33,8 +34,11 @@ public final class PostgresTestSupport {
         return POSTGRES.getPassword();
     }
 
+    /** A non-pooled DataSource: every borrow opens a new connection, every release closes it. */
     public static DataSource dataSource(String url) {
-        return DataSourceBuilder.create().url(url).username(username()).password(password()).build();
+        // Not pooled: tests create many databases, and pools that are never closed would exhaust Postgres.
+        return DataSourceBuilder.create().type(SimpleDriverDataSource.class)
+                .url(url).username(username()).password(password()).build();
     }
 
     /** A fresh database with the starter's schema applied. */

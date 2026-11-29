@@ -3,6 +3,7 @@ package io.github.heitorschleder.reliability.autoconfigure;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.heitorschleder.reliability.PostgresTestSupport;
+import io.github.heitorschleder.reliability.idempotency.Idempotency;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
@@ -31,6 +32,7 @@ class SchemaInitializationTest {
                 .withPropertyValues("reliability.jdbc.initialize-schema=always");
         runner.run(context -> {
             assertThat(context).hasNotFailed();
+            assertThat(context).hasSingleBean(Idempotency.class);
             assertThat(tables(context.getBean(JdbcTemplate.class)))
                     .contains("idempotency_record", "outbox_message", "inbox_message");
         });
@@ -58,6 +60,7 @@ class SchemaInitializationTest {
                 .run(context -> {
                     assertThat(context).hasNotFailed();
                     assertThat(context).doesNotHaveBean(ReliabilitySchemaInitializer.class);
+                    assertThat(context).doesNotHaveBean(Idempotency.class);
                 });
     }
 
