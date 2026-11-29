@@ -6,3 +6,4 @@ plugins {
 rootProject.name = "spring-outbox-idempotency-starter"
 
 include("starter")
+include("sample")
