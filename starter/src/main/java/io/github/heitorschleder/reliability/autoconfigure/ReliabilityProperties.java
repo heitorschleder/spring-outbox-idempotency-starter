@@ -107,8 +107,14 @@ public class ReliabilityProperties {
 
         private final Tracing tracing = new Tracing();
 
+        private final Kafka kafka = new Kafka();
+
         public Tracing getTracing() {
             return tracing;
+        }
+
+        public Kafka getKafka() {
+            return kafka;
         }
 
         public Duration getRetention() {
@@ -121,6 +127,30 @@ public class ReliabilityProperties {
 
         public Relay getRelay() {
             return relay;
+        }
+
+        public static class Kafka {
+            /** Kafka header carrying the message id consumers dedupe on. */
+            private String messageIdHeader = "message-id";
+
+            /** Kafka header carrying the message type. */
+            private String messageTypeHeader = "message-type";
+
+            public String getMessageIdHeader() {
+                return messageIdHeader;
+            }
+
+            public void setMessageIdHeader(String messageIdHeader) {
+                this.messageIdHeader = messageIdHeader;
+            }
+
+            public String getMessageTypeHeader() {
+                return messageTypeHeader;
+            }
+
+            public void setMessageTypeHeader(String messageTypeHeader) {
+                this.messageTypeHeader = messageTypeHeader;
+            }
         }
 
         public static class Tracing {

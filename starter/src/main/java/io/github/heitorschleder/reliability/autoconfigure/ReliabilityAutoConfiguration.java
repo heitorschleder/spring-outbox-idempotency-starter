@@ -164,8 +164,9 @@ public class ReliabilityAutoConfiguration {
         @ConditionalOnBean(KafkaTemplate.class)
         @SuppressWarnings("unchecked")
         KafkaOutboxSender kafkaOutboxSender(KafkaTemplate<?, ?> kafka, ReliabilityProperties properties) {
-            return new KafkaOutboxSender((KafkaTemplate<String, String>) kafka,
-                    properties.getOutbox().getRelay().getSendTimeout());
+            var outbox = properties.getOutbox();
+            return new KafkaOutboxSender((KafkaTemplate<String, String>) kafka, outbox.getRelay().getSendTimeout(),
+                    outbox.getKafka().getMessageIdHeader(), outbox.getKafka().getMessageTypeHeader());
         }
     }
 
