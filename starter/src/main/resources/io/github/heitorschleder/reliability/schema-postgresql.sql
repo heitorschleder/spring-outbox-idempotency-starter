@@ -24,8 +24,13 @@ CREATE TABLE IF NOT EXISTS outbox_message (
     created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
     published_at TIMESTAMPTZ,
     attempts     INT         NOT NULL DEFAULT 0,
-    last_error   TEXT
+    last_error   TEXT,
+    -- W3C traceparent of the transaction that queued the message (NULL when it was not traced).
+    trace_parent TEXT
 );
+
+-- Added in 0.2.0; a no-op on tables created by this file.
+ALTER TABLE outbox_message ADD COLUMN IF NOT EXISTS trace_parent TEXT;
 
 CREATE INDEX IF NOT EXISTS outbox_message_unpublished ON outbox_message (id) WHERE published_at IS NULL;
 

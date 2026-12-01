@@ -51,8 +51,11 @@ public class ReliabilityProperties {
     }
 
     public static class IdempotencySettings {
-        /** Age after which the cleanup deletes a stored response; a deleted key is treated as new. Not checked on read. */
-        private Duration retention = Duration.ofHours(24);
+        /**
+         * Age after which the cleanup deletes a stored response; a deleted key is treated as new. Not checked on
+         * read. Unset (the default): responses are kept forever.
+         */
+        private Duration retention;
 
         /** Longest accepted Idempotency-Key. */
         private int maxKeyLength = 255;
@@ -94,10 +97,25 @@ public class ReliabilityProperties {
     }
 
     public static class OutboxSettings {
-        /** How long published messages are kept. Unpublished messages are never deleted. */
-        private Duration retention = Duration.ofDays(7);
+        /**
+         * How long published messages are kept. Unpublished messages are never deleted. Unset (the default):
+         * published messages are kept forever.
+         */
+        private Duration retention;
 
         private final Relay relay = new Relay();
+
+        private final Tracing tracing = new Tracing();
+
+        private final Kafka kafka = new Kafka();
+
+        public Tracing getTracing() {
+            return tracing;
+        }
+
+        public Kafka getKafka() {
+            return kafka;
+        }
 
         public Duration getRetention() {
             return retention;
@@ -109,6 +127,46 @@ public class ReliabilityProperties {
 
         public Relay getRelay() {
             return relay;
+        }
+
+        public static class Kafka {
+            /** Kafka header carrying the message id consumers dedupe on. */
+            private String messageIdHeader = "message-id";
+
+            /** Kafka header carrying the message type. */
+            private String messageTypeHeader = "message-type";
+
+            public String getMessageIdHeader() {
+                return messageIdHeader;
+            }
+
+            public void setMessageIdHeader(String messageIdHeader) {
+                this.messageIdHeader = messageIdHeader;
+            }
+
+            public String getMessageTypeHeader() {
+                return messageTypeHeader;
+            }
+
+            public void setMessageTypeHeader(String messageTypeHeader) {
+                this.messageTypeHeader = messageTypeHeader;
+            }
+        }
+
+        public static class Tracing {
+            /**
+             * Whether each message stores the caller's W3C traceparent and is sent inside a span continuing it.
+             * Takes effect when Micrometer Tracing provides a Tracer and a Propagator.
+             */
+            private boolean enabled = true;
+
+            public boolean isEnabled() {
+                return enabled;
+            }
+
+            public void setEnabled(boolean enabled) {
+                this.enabled = enabled;
+            }
         }
 
         public static class Relay {
@@ -162,8 +220,11 @@ public class ReliabilityProperties {
     }
 
     public static class InboxSettings {
-        /** Age after which the cleanup forgets a processed message id; a later redelivery is processed again. */
-        private Duration retention = Duration.ofDays(7);
+        /**
+         * Age after which the cleanup forgets a processed message id; a later redelivery is processed again. Unset
+         * (the default): ids are kept forever.
+         */
+        private Duration retention;
 
         public Duration getRetention() {
             return retention;
@@ -175,7 +236,7 @@ public class ReliabilityProperties {
     }
 
     public static class Cleanup {
-        /** Whether expired rows are deleted on a schedule. */
+        /** Whether expired rows are deleted on a schedule. Only tables with a retention are cleaned. */
         private boolean enabled = true;
 
         /** Pause between two cleanup runs. */

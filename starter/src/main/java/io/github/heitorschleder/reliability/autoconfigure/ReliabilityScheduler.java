@@ -27,6 +27,11 @@ public class ReliabilityScheduler implements SmartLifecycle {
         this.jobs = List.copyOf(jobs);
     }
 
+    /** Names of the scheduled jobs, in registration order. */
+    public List<String> jobNames() {
+        return jobs.stream().map(Job::name).toList();
+    }
+
     @Override
     public synchronized void start() {
         if (executor != null || jobs.isEmpty()) {

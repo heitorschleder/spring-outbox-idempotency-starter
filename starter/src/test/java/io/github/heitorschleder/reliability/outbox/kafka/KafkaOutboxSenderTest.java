@@ -51,27 +51,46 @@ class KafkaOutboxSenderTest {
         UUID messageId = UUID.randomUUID();
 
         sender.send(new PendingMessage(1, messageId, "orders.v1", "o-1", "order.placed", "{\"id\":\"o-1\"}",
-                Map.of("tenant", "t-1")));
+                Map.of("tenant", "t-1"), null));
 
+        ConsumerRecord<String, String> record = consumeOne("orders.v1");
+        assertThat(record.key()).isEqualTo("o-1");
+        assertThat(record.value()).isEqualTo("{\"id\":\"o-1\"}");
+        assertThat(header(record, "message-id")).isEqualTo(messageId.toString());
+        assertThat(header(record, "message-type")).isEqualTo("order.placed");
+        assertThat(header(record, "tenant")).isEqualTo("t-1");
+    }
+
+    @Test
+    void usesConfiguredHeaderNames() throws Exception {
+        var sender = new KafkaOutboxSender(template(KAFKA.getBootstrapServers(), Map.of()), Duration.ofSeconds(10),
+                "event-id", "event-type");
+        UUID messageId = UUID.randomUUID();
+
+        sender.send(new PendingMessage(1, messageId, "payments.v1", "p-1", "payment.captured", "{}", Map.of(), null));
+
+        ConsumerRecord<String, String> record = consumeOne("payments.v1");
+        assertThat(header(record, "event-id")).isEqualTo(messageId.toString());
+        assertThat(header(record, "event-type")).isEqualTo("payment.captured");
+        assertThat(record.headers().lastHeader("message-id")).isNull();
+        assertThat(record.headers().lastHeader("message-type")).isNull();
+    }
+
+    /** The first record on {@code topic}, waiting up to 15 s. */
+    static ConsumerRecord<String, String> consumeOne(String topic) {
         try (var consumer = new KafkaConsumer<String, String>(Map.of(
                 ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, KAFKA.getBootstrapServers(),
-                ConsumerConfig.GROUP_ID_CONFIG, "test",
+                ConsumerConfig.GROUP_ID_CONFIG, "test-" + topic,
                 ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest"), new StringDeserializer(), new StringDeserializer())) {
-            consumer.subscribe(List.of("orders.v1"));
-            ConsumerRecord<String, String> record = null;
+            consumer.subscribe(List.of(topic));
             long deadline = System.currentTimeMillis() + 15_000;
-            while (record == null && System.currentTimeMillis() < deadline) {
+            while (System.currentTimeMillis() < deadline) {
                 for (var r : consumer.poll(Duration.ofMillis(500))) {
-                    record = r;
+                    return r;
                 }
             }
-            assertThat(record).isNotNull();
-            assertThat(record.key()).isEqualTo("o-1");
-            assertThat(record.value()).isEqualTo("{\"id\":\"o-1\"}");
-            assertThat(header(record, "message-id")).isEqualTo(messageId.toString());
-            assertThat(header(record, "message-type")).isEqualTo("order.placed");
-            assertThat(header(record, "tenant")).isEqualTo("t-1");
         }
+        throw new AssertionError("no record on " + topic + " within 15s");
     }
 
     @Test
@@ -80,7 +99,7 @@ class KafkaOutboxSenderTest {
         var sender = new KafkaOutboxSender(template, Duration.ofSeconds(2));
         long started = System.nanoTime();
 
-        assertThatThrownBy(() -> sender.send(new PendingMessage(1, UUID.randomUUID(), "orders.v1", null, "t", "{}", Map.of())))
+        assertThatThrownBy(() -> sender.send(new PendingMessage(1, UUID.randomUUID(), "orders.v1", null, "t", "{}", Map.of(), null)))
                 .isInstanceOf(Exception.class);
         assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(5));
     }

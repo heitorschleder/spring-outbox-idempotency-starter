@@ -52,6 +52,25 @@ Perguntas de entrevista:
 - *E a ordem?* Dentro de um relay, a ordem é garantida. Com várias instâncias, só por instância (ADR 0003).
 - *Alternativa em escala?* CDC lendo o WAL (Debezium) no lugar do polling.
 
+### Trace através do outbox
+
+O contexto de trace vive na thread da requisição. O relay roda em outra thread, muito depois, e entre as duas só
+existe a linha no banco. Se ninguém fizer nada, o trace termina no `INSERT` e a publicação no Kafka começa um trace
+novo, sem ligação com a requisição.
+
+- No `append`, o starter grava o `traceparent` W3C do span atual na coluna `trace_parent` (fica `NULL` fora de uma
+  requisição com trace).
+- No relay, cada envio roda dentro de um span `outbox.publish` que continua esse `traceparent`. O span do producer
+  do Kafka fica pendurado nele e leva o próprio `traceparent` no header, então o consumidor continua o mesmo trace.
+  Isso só acontece com `spring.kafka.template.observation-enabled=true` (e `listener.observation-enabled=true` no
+  consumidor); os dois vêm desligados no Spring Boot, e sem eles o trace para no `outbox.publish`.
+- Isso liga sozinho quando a aplicação tem Micrometer Tracing (`Tracer` e `Propagator`). A interface é
+  `OutboxTracing`; dá para trocar a implementação ou desligar com `reliability.outbox.tracing.enabled=false`.
+
+Pergunta de entrevista: *por que uma coluna e não um header da mensagem?* Porque o header iria para o Kafka como
+está, e o producer instrumentado já escreve o seu próprio `traceparent` (o do span de envio). Gravar numa coluna
+separa o contexto guardado do header que sai.
+
 ## Inbox (`Inbox.firstDelivery`)
 
 O consumidor grava `(consumer, message_id)` com `ON CONFLICT DO NOTHING` na mesma transação do efeito. Se a linha já
@@ -60,10 +79,13 @@ entrega tenta de novo.
 
 ## Limpeza
 
-Uma tarefa (a cada 1h, por padrão) apaga:
-- respostas idempotentes com mais de 24h;
-- mensagens **publicadas** com mais de 7 dias;
-- marcas do inbox com mais de 7 dias.
+Por padrão nada é apagado: cada tabela só tem limpeza se a aplicação configurar uma retenção para ela. O sample usa:
+- `reliability.idempotency.retention=24h`: respostas idempotentes com mais de 24h;
+- `reliability.outbox.retention=7d`: mensagens **publicadas** com mais de 7 dias;
+- `reliability.inbox.retention=7d`: marcas do inbox com mais de 7 dias.
+
+A tarefa roda a cada 1h e não consulta tabelas sem retenção (uma aplicação sem inbox não precisa da tabela). O
+"agora" vem do `Clock` da aplicação, se houver um bean, para dar para testar com relógio fixo.
 
 Mensagens não publicadas nunca são apagadas. Depois que a limpeza apaga a linha, uma chave ou um `message-id` repetido
 conta como novo. A retenção não é checada na leitura: até a próxima limpeza, a linha antiga continua valendo.

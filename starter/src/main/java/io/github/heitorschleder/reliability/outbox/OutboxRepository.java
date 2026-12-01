@@ -22,10 +22,10 @@ class OutboxRepository {
         this.json = json;
     }
 
-    void insert(UUID messageId, OutboxMessage message) {
+    void insert(UUID messageId, OutboxMessage message, String traceParent) {
         jdbc.sql("""
-                        INSERT INTO outbox_message (message_id, topic, message_key, type, payload, headers)
-                        VALUES (:messageId, :topic, :key, :type, :payload, CAST(:headers AS jsonb))
+                        INSERT INTO outbox_message (message_id, topic, message_key, type, payload, headers, trace_parent)
+                        VALUES (:messageId, :topic, :key, :type, :payload, CAST(:headers AS jsonb), :traceParent)
                         """)
                 .param("messageId", messageId)
                 .param("topic", message.topic())
@@ -33,13 +33,14 @@ class OutboxRepository {
                 .param("type", message.type())
                 .param("payload", message.payload())
                 .param("headers", write(message.headers()))
+                .param("traceParent", traceParent)
                 .update();
     }
 
     /** The oldest unpublished messages, locked so that other relays skip them. */
     List<PendingMessage> lockUnpublished(int limit) {
         return jdbc.sql("""
-                        SELECT id, message_id, topic, message_key, type, payload, headers::text AS headers
+                        SELECT id, message_id, topic, message_key, type, payload, headers::text AS headers, trace_parent
                         FROM outbox_message WHERE published_at IS NULL
                         ORDER BY id LIMIT :limit FOR UPDATE SKIP LOCKED
                         """)
@@ -51,7 +52,8 @@ class OutboxRepository {
                         rs.getString("message_key"),
                         rs.getString("type"),
                         rs.getString("payload"),
-                        read(rs.getString("headers"))))
+                        read(rs.getString("headers")),
+                        rs.getString("trace_parent")))
                 .list();
     }
 

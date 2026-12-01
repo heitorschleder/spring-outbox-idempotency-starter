@@ -22,6 +22,12 @@ spring:
       enabled: true
 
 reliability:
+  # Retention is off unless set; the sample keeps stored responses a day and published messages a week.
+  idempotency:
+    retention: 24h
   outbox:
+    retention: 7d
     relay:
       interval: 200ms
+  inbox:
+    retention: 7d

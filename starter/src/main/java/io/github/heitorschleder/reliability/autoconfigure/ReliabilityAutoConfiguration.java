@@ -10,8 +10,13 @@ import io.github.heitorschleder.reliability.outbox.Outbox;
 import io.github.heitorschleder.reliability.outbox.OutboxMetrics;
 import io.github.heitorschleder.reliability.outbox.OutboxRelay;
 import io.github.heitorschleder.reliability.outbox.OutboxSender;
+import io.github.heitorschleder.reliability.outbox.OutboxTracing;
+import io.github.heitorschleder.reliability.outbox.tracing.MicrometerOutboxTracing;
 import io.github.heitorschleder.reliability.outbox.kafka.KafkaOutboxSender;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.tracing.Tracer;
+import io.micrometer.tracing.propagation.Propagator;
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import javax.sql.DataSource;
@@ -48,7 +53,11 @@ import org.springframework.transaction.support.TransactionTemplate;
             TransactionAutoConfiguration.class, JdbcClientAutoConfiguration.class, JacksonAutoConfiguration.class},
         afterName = {"org.springframework.boot.autoconfigure.kafka.KafkaAutoConfiguration",
             "org.springframework.boot.actuate.autoconfigure.metrics.CompositeMeterRegistryAutoConfiguration",
-            "org.springframework.boot.actuate.autoconfigure.metrics.export.simple.SimpleMetricsExportAutoConfiguration"})
+            "org.springframework.boot.actuate.autoconfigure.metrics.export.simple.SimpleMetricsExportAutoConfiguration",
+            "org.springframework.boot.actuate.autoconfigure.tracing.MicrometerTracingAutoConfiguration",
+            "org.springframework.boot.actuate.autoconfigure.tracing.BraveAutoConfiguration",
+            "org.springframework.boot.actuate.autoconfigure.tracing.OpenTelemetryTracingAutoConfiguration",
+            "org.springframework.boot.actuate.autoconfigure.tracing.NoopTracerAutoConfiguration"})
 @ConditionalOnBean(DataSource.class)
 @EnableConfigurationProperties(ReliabilityProperties.class)
 @Import(DatabaseInitializationDependencyConfigurer.class)
@@ -92,8 +101,10 @@ public class ReliabilityAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    Outbox outbox(DataSource dataSource, ObjectProvider<ObjectMapper> objectMapper) {
-        return new Outbox(JdbcClient.create(dataSource), objectMapper.getIfAvailable(ObjectMapper::new));
+    Outbox outbox(DataSource dataSource, ObjectProvider<ObjectMapper> objectMapper,
+            ObjectProvider<OutboxTracing> tracing) {
+        return new Outbox(JdbcClient.create(dataSource), objectMapper.getIfAvailable(ObjectMapper::new),
+                tracing.getIfAvailable(() -> OutboxTracing.NONE));
     }
 
     @Bean
@@ -102,10 +113,11 @@ public class ReliabilityAutoConfiguration {
     @ConditionalOnProperty(name = "reliability.outbox.relay.enabled", matchIfMissing = true)
     OutboxRelay outboxRelay(DataSource dataSource, OutboxSender sender, PlatformTransactionManager transactionManager,
             ObjectProvider<ObjectMapper> objectMapper, ObjectProvider<OutboxRelay.Observer> observer,
-            ReliabilityProperties properties) {
+            ObjectProvider<OutboxTracing> tracing, ReliabilityProperties properties) {
         return new OutboxRelay(JdbcClient.create(dataSource), sender, new TransactionTemplate(transactionManager),
                 objectMapper.getIfAvailable(ObjectMapper::new), properties.getOutbox().getRelay().getBatchSize(),
-                observer.getIfAvailable(() -> OutboxRelay.Observer.NONE));
+                observer.getIfAvailable(() -> OutboxRelay.Observer.NONE),
+                tracing.getIfAvailable(() -> OutboxTracing.NONE));
     }
 
     @Bean
@@ -117,8 +129,10 @@ public class ReliabilityAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     @ConditionalOnProperty(name = "reliability.cleanup.enabled", matchIfMissing = true)
-    RetentionCleanup retentionCleanup(DataSource dataSource, ReliabilityProperties properties) {
-        return new RetentionCleanup(JdbcClient.create(dataSource), properties.getIdempotency().getRetention(),
+    RetentionCleanup retentionCleanup(DataSource dataSource, ObjectProvider<Clock> clock,
+            ReliabilityProperties properties) {
+        return new RetentionCleanup(JdbcClient.create(dataSource), clock.getIfAvailable(Clock::systemUTC),
+                properties.getIdempotency().getRetention(),
                 properties.getOutbox().getRetention(), properties.getInbox().getRetention());
     }
 
@@ -135,7 +149,7 @@ public class ReliabilityAutoConfiguration {
             log.warn("Outbox relay is enabled but there is no OutboxSender bean (add spring-kafka and a KafkaTemplate, "
                     + "or define one); outbox messages will be stored but not sent");
         }
-        cleanup.ifAvailable(c -> jobs.add(
+        cleanup.stream().filter(RetentionCleanup::hasWork).forEach(c -> jobs.add(
                 new ReliabilityScheduler.Job("retention cleanup", properties.getCleanup().getInterval(), c::run)));
         return new ReliabilityScheduler(jobs);
     }
@@ -150,8 +164,22 @@ public class ReliabilityAutoConfiguration {
         @ConditionalOnBean(KafkaTemplate.class)
         @SuppressWarnings("unchecked")
         KafkaOutboxSender kafkaOutboxSender(KafkaTemplate<?, ?> kafka, ReliabilityProperties properties) {
-            return new KafkaOutboxSender((KafkaTemplate<String, String>) kafka,
-                    properties.getOutbox().getRelay().getSendTimeout());
+            var outbox = properties.getOutbox();
+            return new KafkaOutboxSender((KafkaTemplate<String, String>) kafka, outbox.getRelay().getSendTimeout(),
+                    outbox.getKafka().getMessageIdHeader(), outbox.getKafka().getMessageTypeHeader());
+        }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(name = "io.micrometer.tracing.Tracer")
+    @ConditionalOnProperty(name = "reliability.outbox.tracing.enabled", matchIfMissing = true)
+    static class TracingConfiguration {
+
+        @Bean
+        @ConditionalOnMissingBean(OutboxTracing.class)
+        @ConditionalOnBean({Tracer.class, Propagator.class})
+        MicrometerOutboxTracing micrometerOutboxTracing(Tracer tracer, Propagator propagator) {
+            return new MicrometerOutboxTracing(tracer, propagator);
         }
     }
 
