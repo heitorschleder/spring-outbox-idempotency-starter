@@ -19,10 +19,17 @@ public class Outbox {
 
     private final OutboxRepository repository;
     private final ObjectMapper json;
+    private final OutboxTracing tracing;
 
     public Outbox(JdbcClient jdbc, ObjectMapper json) {
+        this(jdbc, json, OutboxTracing.NONE);
+    }
+
+    /** @param tracing stores the caller's trace context with each message */
+    public Outbox(JdbcClient jdbc, ObjectMapper json, OutboxTracing tracing) {
         this.repository = new OutboxRepository(jdbc, json);
         this.json = json;
+        this.tracing = tracing;
     }
 
     /**
@@ -36,7 +43,7 @@ public class Outbox {
             throw new IllegalStateException("Outbox.append must run inside a transaction");
         }
         UUID messageId = UUID.randomUUID();
-        repository.insert(messageId, message);
+        repository.insert(messageId, message, tracing.capture());
         return messageId;
     }
 

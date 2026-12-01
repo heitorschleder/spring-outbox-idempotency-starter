@@ -51,7 +51,7 @@ class KafkaOutboxSenderTest {
         UUID messageId = UUID.randomUUID();
 
         sender.send(new PendingMessage(1, messageId, "orders.v1", "o-1", "order.placed", "{\"id\":\"o-1\"}",
-                Map.of("tenant", "t-1")));
+                Map.of("tenant", "t-1"), null));
 
         try (var consumer = new KafkaConsumer<String, String>(Map.of(
                 ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, KAFKA.getBootstrapServers(),
@@ -80,7 +80,7 @@ class KafkaOutboxSenderTest {
         var sender = new KafkaOutboxSender(template, Duration.ofSeconds(2));
         long started = System.nanoTime();
 
-        assertThatThrownBy(() -> sender.send(new PendingMessage(1, UUID.randomUUID(), "orders.v1", null, "t", "{}", Map.of())))
+        assertThatThrownBy(() -> sender.send(new PendingMessage(1, UUID.randomUUID(), "orders.v1", null, "t", "{}", Map.of(), null)))
                 .isInstanceOf(Exception.class);
         assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(5));
     }

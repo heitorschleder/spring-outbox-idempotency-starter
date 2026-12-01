@@ -99,6 +99,12 @@ public class ReliabilityProperties {
 
         private final Relay relay = new Relay();
 
+        private final Tracing tracing = new Tracing();
+
+        public Tracing getTracing() {
+            return tracing;
+        }
+
         public Duration getRetention() {
             return retention;
         }
@@ -109,6 +115,22 @@ public class ReliabilityProperties {
 
         public Relay getRelay() {
             return relay;
+        }
+
+        public static class Tracing {
+            /**
+             * Whether each message stores the caller's W3C traceparent and is sent inside a span continuing it.
+             * Takes effect when Micrometer Tracing provides a Tracer and a Propagator.
+             */
+            private boolean enabled = true;
+
+            public boolean isEnabled() {
+                return enabled;
+            }
+
+            public void setEnabled(boolean enabled) {
+                this.enabled = enabled;
+            }
         }
 
         public static class Relay {

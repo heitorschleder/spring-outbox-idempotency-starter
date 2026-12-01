@@ -29,9 +29,16 @@ public class OutboxRelay {
     private final TransactionTemplate tx;
     private final int batchSize;
     private final Observer observer;
+    private final OutboxTracing tracing;
 
     public OutboxRelay(JdbcClient jdbc, OutboxSender sender, TransactionTemplate tx, ObjectMapper json, int batchSize,
             Observer observer) {
+        this(jdbc, sender, tx, json, batchSize, observer, OutboxTracing.NONE);
+    }
+
+    /** @param tracing wraps each send in a span continuing the trace stored with the message */
+    public OutboxRelay(JdbcClient jdbc, OutboxSender sender, TransactionTemplate tx, ObjectMapper json, int batchSize,
+            Observer observer, OutboxTracing tracing) {
         if (batchSize < 1) {
             throw new IllegalArgumentException("batchSize must be at least 1");
         }
@@ -40,6 +47,7 @@ public class OutboxRelay {
         this.tx = tx;
         this.batchSize = batchSize;
         this.observer = observer;
+        this.tracing = tracing;
     }
 
     /**
@@ -58,7 +66,7 @@ public class OutboxRelay {
             int count = 0;
             for (PendingMessage message : repository.lockUnpublished(batchSize)) {
                 try {
-                    sender.send(message);
+                    tracing.send(message, sender);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     break;
