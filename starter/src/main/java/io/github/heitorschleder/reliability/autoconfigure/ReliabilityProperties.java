@@ -51,8 +51,11 @@ public class ReliabilityProperties {
     }
 
     public static class IdempotencySettings {
-        /** Age after which the cleanup deletes a stored response; a deleted key is treated as new. Not checked on read. */
-        private Duration retention = Duration.ofHours(24);
+        /**
+         * Age after which the cleanup deletes a stored response; a deleted key is treated as new. Not checked on
+         * read. Unset (the default): responses are kept forever.
+         */
+        private Duration retention;
 
         /** Longest accepted Idempotency-Key. */
         private int maxKeyLength = 255;
@@ -94,8 +97,11 @@ public class ReliabilityProperties {
     }
 
     public static class OutboxSettings {
-        /** How long published messages are kept. Unpublished messages are never deleted. */
-        private Duration retention = Duration.ofDays(7);
+        /**
+         * How long published messages are kept. Unpublished messages are never deleted. Unset (the default):
+         * published messages are kept forever.
+         */
+        private Duration retention;
 
         private final Relay relay = new Relay();
 
@@ -184,8 +190,11 @@ public class ReliabilityProperties {
     }
 
     public static class InboxSettings {
-        /** Age after which the cleanup forgets a processed message id; a later redelivery is processed again. */
-        private Duration retention = Duration.ofDays(7);
+        /**
+         * Age after which the cleanup forgets a processed message id; a later redelivery is processed again. Unset
+         * (the default): ids are kept forever.
+         */
+        private Duration retention;
 
         public Duration getRetention() {
             return retention;
@@ -197,7 +206,7 @@ public class ReliabilityProperties {
     }
 
     public static class Cleanup {
-        /** Whether expired rows are deleted on a schedule. */
+        /** Whether expired rows are deleted on a schedule. Only tables with a retention are cleaned. */
         private boolean enabled = true;
 
         /** Pause between two cleanup runs. */

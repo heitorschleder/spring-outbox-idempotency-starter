@@ -16,6 +16,7 @@ import io.github.heitorschleder.reliability.outbox.kafka.KafkaOutboxSender;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.tracing.Tracer;
 import io.micrometer.tracing.propagation.Propagator;
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import javax.sql.DataSource;
@@ -128,8 +129,10 @@ public class ReliabilityAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     @ConditionalOnProperty(name = "reliability.cleanup.enabled", matchIfMissing = true)
-    RetentionCleanup retentionCleanup(DataSource dataSource, ReliabilityProperties properties) {
-        return new RetentionCleanup(JdbcClient.create(dataSource), properties.getIdempotency().getRetention(),
+    RetentionCleanup retentionCleanup(DataSource dataSource, ObjectProvider<Clock> clock,
+            ReliabilityProperties properties) {
+        return new RetentionCleanup(JdbcClient.create(dataSource), clock.getIfAvailable(Clock::systemUTC),
+                properties.getIdempotency().getRetention(),
                 properties.getOutbox().getRetention(), properties.getInbox().getRetention());
     }
 
@@ -146,7 +149,7 @@ public class ReliabilityAutoConfiguration {
             log.warn("Outbox relay is enabled but there is no OutboxSender bean (add spring-kafka and a KafkaTemplate, "
                     + "or define one); outbox messages will be stored but not sent");
         }
-        cleanup.ifAvailable(c -> jobs.add(
+        cleanup.stream().filter(RetentionCleanup::hasWork).forEach(c -> jobs.add(
                 new ReliabilityScheduler.Job("retention cleanup", properties.getCleanup().getInterval(), c::run)));
         return new ReliabilityScheduler(jobs);
     }
