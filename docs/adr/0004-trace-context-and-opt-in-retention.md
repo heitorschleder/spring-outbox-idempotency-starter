@@ -23,6 +23,9 @@ vintem's payments service, which this starter was extracted from, could not adop
 - **A column, not a header.** The value goes in a new nullable `outbox_message.trace_parent`. Putting it in
   `headers` would forward the request's `traceparent` to Kafka next to the one the instrumented producer writes
   for its own span.
+- **The trace reaches consumers only with Spring Kafka observation on** (`spring.kafka.template.observation-enabled`
+  and `listener.observation-enabled`, both off by default, both on in vintem). The starter does not switch them on:
+  they change the application's own Kafka instrumentation. The README says so.
 - **W3C only.** The column holds one `traceparent` string. B3-only setups would need their own `OutboxTracing`.
 - **Retention per table, unset by default.** A table without a retention is never queried, and the cleanup job is
   not scheduled when no table has one. This reverses the 24 h / 7 d defaults chosen in S1: deleting data should be

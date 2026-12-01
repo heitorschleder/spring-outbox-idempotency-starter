@@ -176,7 +176,7 @@ public class ReliabilityAutoConfiguration {
     static class TracingConfiguration {
 
         @Bean
-        @ConditionalOnMissingBean
+        @ConditionalOnMissingBean(OutboxTracing.class)
         @ConditionalOnBean({Tracer.class, Propagator.class})
         MicrometerOutboxTracing micrometerOutboxTracing(Tracer tracer, Propagator propagator) {
             return new MicrometerOutboxTracing(tracer, propagator);

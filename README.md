@@ -107,8 +107,18 @@ that way by itself. When the application has Micrometer Tracing (a `Tracer` and 
 - stores the W3C `traceparent` of the current span in `outbox_message.trace_parent` when you call `Outbox.append`;
 - sends the message inside an `outbox.publish` span (tags `message.type`, `message.id`) that continues it.
 
-Spans created during the send, such as the Kafka producer's, join the request's trace, so one trace shows the
-request, the outbox hop and the consumer. Rows queued outside a traced request get `NULL` and start a new trace.
+Spans created during the send join the request's trace. For the trace to reach the consumer, Spring Kafka has to
+create those spans and the `traceparent` record header, which it does only when observation is on (both are off by
+default):
+
+```yaml
+spring.kafka:
+  template.observation-enabled: true   # producer span + traceparent header on each record
+  listener.observation-enabled: true   # consumers continue the trace from that header
+```
+
+Then one trace shows the request, the outbox hop and the consumer. Without them the trace ends at `outbox.publish`.
+Rows queued outside a traced request get `NULL` and start a new trace.
 Only W3C propagation is supported (Spring Boot's default). Turn it off with
 `reliability.outbox.tracing.enabled=false`, or plug in another implementation by defining an `OutboxTracing` bean. See
 [ADR 0004](docs/adr/0004-trace-context-and-opt-in-retention.md).

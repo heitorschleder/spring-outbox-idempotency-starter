@@ -62,6 +62,8 @@ novo, sem ligação com a requisição.
   requisição com trace).
 - No relay, cada envio roda dentro de um span `outbox.publish` que continua esse `traceparent`. O span do producer
   do Kafka fica pendurado nele e leva o próprio `traceparent` no header, então o consumidor continua o mesmo trace.
+  Isso só acontece com `spring.kafka.template.observation-enabled=true` (e `listener.observation-enabled=true` no
+  consumidor); os dois vêm desligados no Spring Boot, e sem eles o trace para no `outbox.publish`.
 - Isso liga sozinho quando a aplicação tem Micrometer Tracing (`Tracer` e `Propagator`). A interface é
   `OutboxTracing`; dá para trocar a implementação ou desligar com `reliability.outbox.tracing.enabled=false`.
 

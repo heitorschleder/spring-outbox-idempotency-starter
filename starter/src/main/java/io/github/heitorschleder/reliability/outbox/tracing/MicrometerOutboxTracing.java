@@ -12,8 +12,9 @@ import java.util.Map;
 /**
  * {@link OutboxTracing} on Micrometer Tracing (Brave or OpenTelemetry bridge). Stores the W3C {@code traceparent}
  * of the current span; the relay opens an {@code outbox.publish} span continuing it, so spans created during the
- * send (the Kafka producer's, with its own {@code traceparent} header) join the request's trace. Needs W3C
- * propagation, the default in Spring Boot.
+ * send join the request's trace. With Spring Kafka that needs {@code spring.kafka.template.observation-enabled=true},
+ * which creates the producer span and its {@code traceparent} record header. Needs W3C propagation, the default in
+ * Spring Boot.
  */
 public class MicrometerOutboxTracing implements OutboxTracing {
 

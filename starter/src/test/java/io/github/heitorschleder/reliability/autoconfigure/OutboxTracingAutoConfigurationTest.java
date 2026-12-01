@@ -68,6 +68,26 @@ class OutboxTracingAutoConfigurationTest {
     }
 
     @Test
+    void anApplicationsOwnOutboxTracingWins() {
+        OutboxTracing custom = new OutboxTracing() {
+            @Override
+            public String capture() {
+                return "custom";
+            }
+
+            @Override
+            public void send(io.github.heitorschleder.reliability.outbox.PendingMessage message,
+                    io.github.heitorschleder.reliability.outbox.OutboxSender sender) throws Exception {
+                sender.send(message);
+            }
+        };
+        runner().withBean("custom", OutboxTracing.class, () -> custom).run(context -> {
+            assertThat(context).hasNotFailed().doesNotHaveBean(MicrometerOutboxTracing.class);
+            assertThat(appendInsideSpan(context)).isEqualTo("custom");
+        });
+    }
+
+    @Test
     void disabledByProperty() {
         runner().withPropertyValues("reliability.outbox.tracing.enabled=false").run(context -> {
             assertThat(context).hasNotFailed().doesNotHaveBean(OutboxTracing.class);
