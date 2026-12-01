@@ -25,7 +25,7 @@ The artifact is not published to a remote repository. Install it locally:
 
 ```kotlin
 repositories { mavenLocal() }
-dependencies { implementation("io.github.heitorschleder:spring-outbox-idempotency-starter:0.1.0-SNAPSHOT") }
+dependencies { implementation("io.github.heitorschleder:spring-outbox-idempotency-starter:0.2.0-SNAPSHOT") }
 ```
 
 Then create the tables. The recommended way is to copy
@@ -77,6 +77,8 @@ thread, so your application does not need `@EnableScheduling`. It works like thi
 - It stops the batch at the first failure, so a later message from that relay does not overtake an earlier one.
 
 Kafka records carry the headers `message-id` (stable across retries), `message-type`, and any headers you passed.
+If your consumers already read other names, set `reliability.outbox.kafka.message-id-header` and
+`message-type-header`.
 With Spring Kafka on the classpath and a `KafkaTemplate` bean, the Kafka sender is configured for you. It expects
 Spring Boot's default String serializers. To use another broker, define your own `OutboxSender` bean.
 
@@ -96,6 +98,20 @@ spring.kafka.producer:
     request.timeout.ms: 5000
     delivery.timeout.ms: 10000
 ```
+
+### Tracing
+
+The outbox hands a message from the request thread to the relay through the database, and no trace context travels
+that way by itself. When the application has Micrometer Tracing (a `Tracer` and a `Propagator` bean, e.g.
+`micrometer-tracing-bridge-otel` with Spring Boot Actuator), the starter:
+- stores the W3C `traceparent` of the current span in `outbox_message.trace_parent` when you call `Outbox.append`;
+- sends the message inside an `outbox.publish` span (tags `message.type`, `message.id`) that continues it.
+
+Spans created during the send, such as the Kafka producer's, join the request's trace, so one trace shows the
+request, the outbox hop and the consumer. Rows queued outside a traced request get `NULL` and start a new trace.
+Only W3C propagation is supported (Spring Boot's default). Turn it off with
+`reliability.outbox.tracing.enabled=false`, or plug in another implementation by defining an `OutboxTracing` bean. See
+[ADR 0004](docs/adr/0004-trace-context-and-opt-in-retention.md).
 
 ### Inbox
 
@@ -144,25 +160,40 @@ A rising `oldest.age` means the broker is unreachable or the relay is stuck. Wri
   READ or SERIALIZABLE, the waiting duplicate fails with a serialization error instead of getting the replay.
 - **Waiting duplicates hold a connection.** Each one keeps a pooled connection until the first request commits.
   A retry storm against a slow endpoint can use up the pool.
+- **Rows are kept forever unless you set a retention.** Each table has its own setting, and the cleanup only
+  touches tables that have one. Set `reliability.idempotency.retention=24h` to forget keys after a day (a key
+  seen again after that runs the work again), and `reliability.outbox.retention=7d` to prune published messages.
 - **Retention is enforced by the cleanup job.** It is not checked on read. A stored response keeps replaying until
-  the next cleanup removes it, and forever with `reliability.cleanup.enabled=false`. The same holds for inbox marks.
+  the next cleanup removes it. The same holds for inbox marks. The cutoff uses the application's `Clock` bean if
+  there is one (the system clock otherwise), so a fixed clock can drive it in tests.
 
 ## Configuration
 
 | Property | Default | Meaning |
 |---|---|---|
 | `reliability.jdbc.initialize-schema` | `never` | `always` creates the tables at startup |
-| `reliability.idempotency.retention` | `24h` | Age after which the cleanup deletes a stored response. A deleted key counts as new |
+| `reliability.idempotency.retention` | unset (keep) | Age after which the cleanup deletes a stored response. A deleted key counts as new |
 | `reliability.idempotency.max-key-length` | `255` | Longest accepted key |
 | `reliability.idempotency.web.problem-details` | `true` | Map idempotency errors to RFC 9457 responses (servlet apps) |
 | `reliability.outbox.relay.enabled` | `true` | Whether this instance relays |
 | `reliability.outbox.relay.interval` | `500ms` | Pause between two drains |
 | `reliability.outbox.relay.batch-size` | `100` | Rows locked and sent per transaction |
 | `reliability.outbox.relay.send-timeout` | `10s` | How long a send waits for the acknowledgement (see the producer timeouts above) |
-| `reliability.outbox.retention` | `7d` | How long published rows are kept. Unpublished rows are never deleted |
-| `reliability.inbox.retention` | `7d` | Age after which the cleanup forgets a processed message id |
-| `reliability.cleanup.enabled` | `true` | Delete expired rows on a schedule |
+| `reliability.outbox.retention` | unset (keep) | How long published rows are kept. Unpublished rows are never deleted |
+| `reliability.outbox.kafka.message-id-header` | `message-id` | Kafka header with the message id |
+| `reliability.outbox.kafka.message-type-header` | `message-type` | Kafka header with the message type |
+| `reliability.outbox.tracing.enabled` | `true` | Store and continue the caller's trace (needs Micrometer Tracing) |
+| `reliability.inbox.retention` | unset (keep) | Age after which the cleanup forgets a processed message id |
+| `reliability.cleanup.enabled` | `true` | Delete expired rows on a schedule (only tables with a retention) |
 | `reliability.cleanup.interval` | `1h` | Pause between two cleanups |
+
+## Upgrading from 0.1.0
+
+- Add the trace column to your migrations (the sample's `V3__outbox_trace_parent.sql`):
+  `ALTER TABLE outbox_message ADD COLUMN trace_parent TEXT;`. With `initialize-schema=always` the starter adds it.
+- Retention is now off by default. To keep 0.1.0's behaviour set `reliability.idempotency.retention=24h`,
+  `reliability.outbox.retention=7d` and `reliability.inbox.retention=7d`.
+- `PendingMessage` has a new last component, `traceParent`. Custom `OutboxSender`s that only read it need no change.
 
 ## Run the sample
 
@@ -202,6 +233,8 @@ The integration tests start Postgres 16 and Kafka with Testcontainers, so Docker
 - two relays draining at once;
 - a failed send followed by an in-order retry;
 - redelivered events;
+- trace context stored on append and continued by the relay (OpenTelemetry SDK, in-memory exporter);
+- retention per table against a fixed clock;
 - the full sample flow.
 
 ## Decisions
